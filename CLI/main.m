@@ -456,6 +456,21 @@ static int CheckLHDCAdaptiveBitrate(void) {
     for (int i = 0; i < 240; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
     valid = valid && encoder.bitrateKbps == 850;
 
+    // One fall instead of a cascade: a backlog of 6 packets at 850 goes straight to the first tier at or below 65% (550)
+    for (int i = 0; i < 2; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:6];
+    BOOL steady = encoder.bitrateKbps == 550;
+    // Back up to 850 (six raises, 4 s apart), then fail 1 s after that raise: 850 is locked out for 30 s
+    for (int i = 0; i < 100; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
+    steady = steady && encoder.bitrateKbps == 850;
+    for (int i = 0; i < 2; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:6];
+    steady = steady && encoder.bitrateKbps == 550;
+    for (int i = 0; i < 100; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
+    steady = steady && encoder.bitrateKbps == 825;
+    for (int i = 0; i < 40; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
+    steady = steady && encoder.bitrateKbps == 850;
+    printf("LHDC steady bitrate (850 → 550 in one fall, 850 locked out 30 s, then retried): %s\n", steady ? "passed" : "failed");
+    valid = valid && steady;
+
     options.presets = @{ CodecIDLHDCV5: @4 };  // Saved 320 kbps fixed preset.
     CodecConfiguration *fixed = [codec configurationForCapability:capability sampleRate:96000 options:options];
     valid = valid && [fixed.element isEqualToData:adaptive.element] && [encoder applyConfiguration:fixed];

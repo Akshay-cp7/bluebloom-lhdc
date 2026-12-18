@@ -21,6 +21,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) int topTier;
 // Seconds without backlog before probing the next tier. Zero uses the default. Slow recovery doubles a custom interval.
 @property (nonatomic) double raiseInterval;
+// A drop this many seconds after a raise still counts as that raise failing (locks the tier out). Zero uses the default (3 s,
+// or 12 s in slow recovery). For ladders with close tiers and a short raise interval, where the backlog from a tier the link
+// cannot hold shows up later than 3 s and the bitrate would otherwise saw up and down without ever locking anything out
+@property (nonatomic) double probeFailInterval;
+// Drop by bitrate instead of by tier count: on a backlog go to the first tier at or below this fraction of the current bitrate
+// (dropFraction for a backlog of 3 to 5 packets, dropTwoFraction for 6 or more). Zero keeps one or two tiers. With close tiers
+// a one tier drop saves a few percent, the backlog keeps growing and the drops cascade far below what the link can hold
+@property (nonatomic) double dropFraction;
+@property (nonatomic) double dropTwoFraction;
+// Seconds to wait after a drop before dropping again (the backlog needs time to drain). Zero uses the default 0.5 s
+@property (nonatomic) double dropInterval;
 // Store the backoff state under the key now (also done on dealloc): for a replacement created while this instance is still alive
 - (void)saveGuard;
 // Feed one queue depth; returns YES if the tier changed

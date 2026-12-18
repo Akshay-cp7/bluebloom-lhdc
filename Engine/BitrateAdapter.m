@@ -71,6 +71,7 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
         _tier = MAX(0, MIN(start, _tierCount - 1));
         _ceiling = -1;
         _probeTier = -1;
+        _lastDrop = -1e9;  // no drop yet: the wait between drops must not delay the first one
         _failedKbps = 0;
         _backoff = BackoffInitial();
         os_unfair_lock_lock(&gGuardLock);
@@ -171,10 +172,19 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
     if (_backoff > backoffMax) _backoff = backoffMax;
     if (blocking && _ceilingUntil - _clock > backoffMax) _ceilingUntil = _clock + backoffMax;
     if (depth > 0) _calmSince = _clock;
-    int drop = _clock - _lastDrop < kDropInterval ? 0 : depth >= kDropTwoDepth ? 2 : depth >= kDropDepth ? 1 : 0;
+    double dropInterval = _dropInterval > 0 ? _dropInterval : kDropInterval;
+    int drop = _clock - _lastDrop < dropInterval ? 0 : depth >= kDropTwoDepth ? 2 : depth >= kDropDepth ? 1 : 0;
     if (drop && _tier < _tierCount - 1) {
         int tier = MIN(_tier + drop, _tierCount - 1);
-        if (_probeTier >= 0 && tier > _probeTier && _clock - _probeStart < ProbeFailSeconds()) {
+        double fraction = drop == 2 ? _dropTwoFraction : _dropFraction;
+        if (fraction > 0) {
+            // By bitrate: the first tier at or below the fraction of the current bitrate, at least one tier down
+            double target = self.kbps * fraction;
+            tier = _tier + 1;
+            while (tier < _tierCount - 1 && _tierKbps[tier].doubleValue > target + 0.5) tier++;
+        }
+        double probeFail = MAX(_probeFailInterval, ProbeFailSeconds());
+        if (_probeTier >= 0 && tier > _probeTier && _clock - _probeStart < probeFail) {
             if (_failedKbps <= 0) _backoff = BackoffInitial();
             _failedKbps = _tierKbps[_probeTier].doubleValue;
             _ceiling = _probeTier + 1;
