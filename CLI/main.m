@@ -468,9 +468,10 @@ static int CheckLHDCAdaptiveBitrate(void) {
     for (int i = 0; i < 18; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
     [encoder tickAdaptiveBitrate:0.25 queueDepth:5];
     steady = steady && encoder.bitrateKbps == 600;
-    for (int i = 0; i < 100; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
+    // Still 825 at 29.75 s after the failure, 850 again at 30 s exactly
+    for (int i = 0; i < 119; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
     steady = steady && encoder.bitrateKbps == 825;
-    for (int i = 0; i < 28; i++) [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
+    [encoder tickAdaptiveBitrate:0.25 queueDepth:0];
     steady = steady && encoder.bitrateKbps == 850;
     // Emergency: the cut to 550 was not enough, 0.25 s later the backlog has doubled, so it drops again without waiting 1 s
     [encoder tickAdaptiveBitrate:0.25 queueDepth:6];

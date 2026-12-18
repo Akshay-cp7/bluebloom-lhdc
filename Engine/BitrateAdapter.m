@@ -143,12 +143,15 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
 - (void)setTopTier:(int)topTier {
     _topTier = MAX(0, MIN(topTier, _tierCount - 1));
     if (_tier < _topTier) _tier = _topTier;
+    // A recovery target above the new cap would later make tiers above it count as recovery once the cap is lifted
+    if (_recoverTo >= 0 && _recoverTo < _topTier) _recoverTo = _topTier;
 }
 
 - (void)jumpToTier:(int)tier {
     _tier = MAX(_topTier, MIN(tier, _tierCount - 1));
     _calmSince = _clock;
     _probeTier = -1;
+    _recoverTo = -1;
 }
 
 - (void)moveTo:(int)tier reason:(NSString *)reason {
