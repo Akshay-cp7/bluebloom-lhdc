@@ -598,7 +598,7 @@ final class AppModel {
     var shortPacketCodec: CodecID? {
         guard BBExperiments.shared.shortPackets else { return nil }
         guard let current = configuration?.codec, current != .sbc, current != .aptX, !shortPacketsActive else { return nil }
-        guard availableCodecs.contains(.sbc), !settings.disabledCodecs.contains(.sbc) else { return nil }
+        guard let record = activeRecord, availableCodecs(for: record).contains(.sbc), !settings.disabledCodecs.contains(.sbc) else { return nil }
         return .sbc
     }
 
