@@ -2,6 +2,20 @@
 
 All notable changes to Blue Bloom are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). Versions before 1.0 are pre-releases.
 
+## [Unreleased] - steady LHDC bitrate
+
+Changes in Akshay-cp7's copy of the LHDC fork. No release build yet.
+
+### Changed
+
+- Merged the 7 newer commits from jonathanlu98/bluebloom (coexistence, ACL priority warmup, fewer wakeups).
+- LHDC V5 adaptive bitrate: a tier that fails within 12 seconds of a raise is locked out (per bitrate, 30 seconds doubling to at most 120 seconds); a backlog drops by bitrate (80% or 65%) in one step with 1 second between drops and an emergency drop at 10 packets; recovery to the tier it fell from takes 2 seconds per tier.
+
+### Added
+
+- LHDC V5 510 kbps tier.
+- `bluebloom codectest` replays the measured late failure (LHDC steady bitrate).
+
 ## [1.1.3] - 2026-12-05
 
 First release of Ryan83602's LHDC fork of Jonathan Lu's Blue Bloom. The downloadable app is built for Apple silicon and uses an ad-hoc signature.

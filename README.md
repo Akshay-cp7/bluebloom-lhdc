@@ -17,6 +17,49 @@ Blue Bloom is a menu bar app that streams your Mac's audio to Bluetooth headphon
   </picture>
 </p>
 
+## Steady LHDC bitrate (this copy)
+
+This copy adds bitrate tuning for LHDC V5 on top of Ryan83602's LHDC fork. Blue Bloom itself was created by Jonathan Lu, and LHDC support was added by Ryan83602. See [Credits](#credits).
+
+| Before: climbs to 850, falls to 525, about every 30 s | After: climbs once and stays |
+|:---:|:---:|
+| <img src="docs/images/lhdc-before-sawtooth.png" width="320" alt="Blue Bloom streaming LHDC V5 at 819 kbps with a dip in the bitrate graph"> | <img src="docs/images/lhdc-after-steady.png" width="320" alt="Blue Bloom streaming LHDC V5 at 931 kbps with a steady bitrate graph"> |
+
+Measured on one setup: MacBook Air (Mac17,3, Apple M5), macOS 27.2.1, realme Buds Air8, LHDC V5 at 44.1 kHz / 24-bit, Adaptive.
+
+| Step | Highest bitrate that held |
+|---|---|
+| Mac on 2.4 GHz Wi-Fi | 320 kbps |
+| Mac on 5 GHz Wi-Fi | 480 kbps |
+| Upstream fixes merged, `BBExpInheritACLPriority` on | reached 850 kbps, then fell and climbed again about every 30 s |
+| Steady bitrate changes (this copy) | 900 kbps, held for 95 s until playback was paused |
+
+That is a few minutes of listening on one pair of earbuds. Radio conditions change from minute to minute, so your numbers will differ. Reports from other headphones are welcome.
+
+What changed:
+
+- **Merged the 7 newer commits from the original Blue Bloom** (radio coexistence, the ACL priority warmup, fewer wakeups).
+- **A tier that fails is locked out.** With 4 second raises, a bitrate the link could not hold showed its backlog 4 to 10 seconds after the raise, outside the 3 second window, so nothing was ever locked out. LHDC now uses a 12 second window. The lockout is per bitrate, starts at 30 seconds and is capped at 120 seconds.
+- **One fall instead of a cascade.** A backlog now drops to the first tier at or below 80% of the current bitrate (65% for a large backlog), then waits 1 second for the queue to drain. Before, it stepped 850, 825, 800, 700, 550, 510, 400 within 2.5 seconds. If the backlog reaches 10 packets and is still growing, it drops again after 0.25 seconds.
+- **Faster recovery.** Going back up to the tier it fell from takes 2 seconds per tier. Fresh probes above that keep 4 seconds.
+- **A 510 kbps tier**, the largest single frame whose packet still fits a 3 slot 2-DH3 packet.
+- **A regression test** in `bluebloom codectest` that replays the measured failure.
+
+Other codecs keep their old behaviour. The new settings are opt in and only the LHDC V5 encoder turns them on.
+
+Two things that mattered as much as the code:
+
+1. **Put the Mac on 5 GHz Wi-Fi.** On 2.4 GHz the Mac's Wi-Fi and Bluetooth share the air, and the bitrate roughly halved.
+2. **Turn on the ACL priority warmup.** It is an experiment in the original app and is off by default. Option click the version in **Settings › About** to show **Experiments**, or run:
+
+   ```sh
+   defaults write app.bluebloom BBExpInheritACLPriority -bool YES
+   ```
+
+   then quit and reopen Blue Bloom.
+
+These changes were made by Akshay C P with two AI models working as a pair: Claude Fable 5.2 (Anthropic) wrote the code and GPT 6.3 Astra (OpenAI) reviewed it over four rounds, using logs from real listening. Both models also read the fork's source for safety before it was first built.
+
 ## Features
 
 - **LHDC audio** includes LHDC V5 up to 192 kHz / 24-bit, LHDC V2–V4 and LLAC. LHDC V5 defaults to adaptive bitrate and offers fixed intermediate targets of 525, 550, 600, 700, 750, 800, 825 and 850 kbps. Available rates and bitrates depend on the headphones and the Bluetooth link.
@@ -107,6 +150,7 @@ UI text is localized with String Catalogs. After changing it, run `zsh tools/i18
 
 - Jonathan Lu created Blue Bloom. [Original project](https://github.com/jonathanlu98/bluebloom)
 - Ryan83602 maintains this LHDC fork. [GitHub profile](https://github.com/Ryan83602)
+- Akshay C P made the steady bitrate changes in this copy, with Claude Fable 5.2 and GPT 6.3 Astra. [GitHub profile](https://github.com/Akshay-cp7)
 - The LHDC V5 encoder comes from WillyBilly06 and the Android Open Source Project. [LHDC-V5-Encoder](https://github.com/WillyBilly06/LHDC-V5-Encoder)
 - The LHDC V2–V4 and LLAC encoders come from the LHDC Codec Library maintained by bcyj. [LHDC_Codes](https://github.com/bcyj/LHDC_Codes)
 
