@@ -60,6 +60,8 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
     _Atomic(double) _bracePending;  // braceFor: seconds requested, taken at the next update
     double _braceUntil;
     int _braceTier;     // highest tier allowed until _braceUntil
+    NSUInteger _lastDropDepth;  // backlog at the last drop, for emergencyDepth
+    int _recoverTo;     // tier the bitrate fell from, or the one below a tier just locked out (-1 none): up to it raises use recoverInterval
 }
 
 - (instancetype)initWithName:(NSString *)name tierKbps:(NSArray<NSNumber *> *)tierKbps startTier:(int)start key:(NSString *)key {
@@ -72,6 +74,7 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
         _ceiling = -1;
         _probeTier = -1;
         _lastDrop = -1e9;  // no drop yet: the wait between drops must not delay the first one
+        _recoverTo = -1;
         _failedKbps = 0;
         _backoff = BackoffInitial();
         os_unfair_lock_lock(&gGuardLock);
@@ -127,6 +130,12 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
     os_unfair_lock_unlock(&gGuardLock);
 }
 
+// Longest lockout: backoffCap applies outside slow recovery only (slow recovery has its own longer times)
+- (double)backoffMax {
+    double maximum = BackoffMax();
+    return _backoffCap > 0 && !UseSlowRecovery() ? MIN(maximum, _backoffCap) : maximum;
+}
+
 - (double)kbps {
     return _tierKbps[_tier].doubleValue;
 }
@@ -168,12 +177,15 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
     if (!blocking) _ceiling = -1;
     // Slow recovery may have just turned off (the Bluetooth LE pointer went away): a backoff or lockout from it (up to 600 s)
     // is cut to the normal maximum
-    double backoffMax = BackoffMax();
+    double backoffMax = [self backoffMax];
     if (_backoff > backoffMax) _backoff = backoffMax;
     if (blocking && _ceilingUntil - _clock > backoffMax) _ceilingUntil = _clock + backoffMax;
     if (depth > 0) _calmSince = _clock;
     double dropInterval = _dropInterval > 0 ? _dropInterval : kDropInterval;
-    int drop = _clock - _lastDrop < dropInterval ? 0 : depth >= kDropTwoDepth ? 2 : depth >= kDropDepth ? 1 : 0;
+    double sinceDrop = _clock - _lastDrop;
+    // The last cut was not enough: the backlog is large and still growing, so do not sit out the rest of a long dropInterval
+    BOOL emergency = _emergencyDepth > 0 && depth >= _emergencyDepth && depth > _lastDropDepth && sinceDrop >= 0.25;
+    int drop = sinceDrop < dropInterval && !emergency ? 0 : depth >= kDropTwoDepth ? 2 : depth >= kDropDepth ? 1 : 0;
     if (drop && _tier < _tierCount - 1) {
         int tier = MIN(_tier + drop, _tierCount - 1);
         double fraction = drop == 2 ? _dropTwoFraction : _dropFraction;
@@ -184,16 +196,22 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
             while (tier < _tierCount - 1 && _tierKbps[tier].doubleValue > target + 0.5) tier++;
         }
         double probeFail = MAX(_probeFailInterval, ProbeFailSeconds());
+        // Where to hurry back to: the tier the bitrate fell from held, unless it is the one being locked out below.
+        // A second drop of the same fall keeps the first one's target
+        if (_recoverTo < 0 || _tier < _recoverTo) _recoverTo = _tier;
         if (_probeTier >= 0 && tier > _probeTier && _clock - _probeStart < probeFail) {
-            if (_failedKbps <= 0) _backoff = BackoffInitial();
-            _failedKbps = _tierKbps[_probeTier].doubleValue;
+            double failedKbps = _tierKbps[_probeTier].doubleValue;
+            if (_failedKbps <= 0 || (_backoffPerTier && fabs(failedKbps - _failedKbps) > 0.5)) _backoff = BackoffInitial();
+            _failedKbps = failedKbps;
             _ceiling = _probeTier + 1;
             _ceilingUntil = _clock + _backoff;
-            BBLog(@"%@ adaptive bitrate: link cannot sustain %.0f kbps, not trying this tier again for %.0f s", _name, _tierKbps[_probeTier].doubleValue, _backoff);
-            _backoff = MIN(_backoff * 2, BackoffMax());
+            if (_recoverTo < _ceiling) _recoverTo = _ceiling;
+            BBLog(@"%@ adaptive bitrate: link cannot sustain %.0f kbps, not trying this tier again for %.0f s", _name, failedKbps, _backoff);
+            _backoff = MIN(_backoff * 2, [self backoffMax]);
         }
         _probeTier = -1;
         _lastDrop = _clock;
+        _lastDropDepth = depth;
         [self moveTo:tier reason:[NSString stringWithFormat:@"backlog %lu packets", (unsigned long)depth]];
         return YES;
     }
@@ -206,9 +224,12 @@ static os_unfair_lock gGuardLock = OS_UNFAIR_LOCK_INIT;
         _probeTier = -1;
     }
     if (depth == 0 && _tier > _topTier) {
-        double raiseSeconds = RaiseSeconds(_raiseInterval);
-        if (_clock - _calmSince < raiseSeconds) return NO;
         int tier = _tier - 1;
+        // Back toward the tier the bitrate fell from: quicker than a fresh probe, those tiers held before
+        BOOL recovering = _recoverInterval > 0 && _recoverTo >= 0 && tier >= _recoverTo;
+        if (!recovering) _recoverTo = -1;
+        double raiseSeconds = RaiseSeconds(recovering ? _recoverInterval : _raiseInterval);
+        if (_clock - _calmSince < raiseSeconds) return NO;
         if (_ceiling >= 0 && tier < _ceiling) return NO;
         if (_clock < _braceUntil && tier < _braceTier) return NO;
         _probeTier = tier;

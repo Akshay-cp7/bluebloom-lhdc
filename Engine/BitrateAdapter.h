@@ -32,6 +32,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) double dropTwoFraction;
 // Seconds to wait after a drop before dropping again (the backlog needs time to drain). Zero uses the default 0.5 s
 @property (nonatomic) double dropInterval;
+// With dropInterval longer than the default: drop again after only 0.25 s when the backlog has reached this many packets and
+// is still growing since the last drop (the cut was not enough and the headphones' buffer is about to run dry). Zero is off
+@property (nonatomic) NSUInteger emergencyDepth;
+// Seconds without backlog before going back up one tier while still below the tier the bitrate fell from (or below a locked
+// out tier): those tiers held before, so they need less proof than a fresh probe. Zero uses raiseInterval. Doubled in slow recovery
+@property (nonatomic) double recoverInterval;
+// Lockout per tier: the lockout time doubles only when the same bitrate fails again; a different tier failing starts over at
+// the initial 30 s. Without it one bad minute at 900 makes an unrelated failure at 700 wait 240 s
+@property (nonatomic) BOOL backoffPerTier;
+// Longest lockout outside slow recovery. Zero uses the default 300 s
+@property (nonatomic) double backoffCap;
 // Store the backoff state under the key now (also done on dealloc): for a replacement created while this instance is still alive
 - (void)saveGuard;
 // Feed one queue depth; returns YES if the tier changed

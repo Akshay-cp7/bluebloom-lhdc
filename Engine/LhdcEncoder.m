@@ -158,6 +158,8 @@ static NSUInteger FirstTierAtMost(NSArray<NSNumber *> *bitrates, double ceiling)
     BitrateAdapter *adapter = _adapter;
     NSArray<NSNumber *> *bitrates = _adaptiveBitrates;
     if (!adapter || _adaptiveMinimum != minimum) {
+        // The replacement reads the lockout state by key when it is created: store the current one first
+        [adapter saveGuard];
         NSUInteger belowFloor = FirstTierAtMost(_mtuBitrates, (double)minimum - 1);
         NSUInteger count = belowFloor == NSNotFound ? _mtuBitrates.count : belowFloor;
         bitrates = [_mtuBitrates subarrayWithRange:NSMakeRange(0, count)];
@@ -174,6 +176,10 @@ static NSUInteger FirstTierAtMost(NSArray<NSNumber *> *bitrates, double ceiling)
         adapter.dropFraction = 0.80;
         adapter.dropTwoFraction = 0.65;
         adapter.dropInterval = 1.0;
+        adapter.emergencyDepth = 10;
+        adapter.recoverInterval = 2;
+        adapter.backoffPerTier = YES;
+        adapter.backoffCap = 120;
     }
     int targetTier = MAX(adapter.tier, (int)topTier);
     if (![self setEncodingBitrate:bitrates[targetTier].unsignedIntValue]) return NO;
